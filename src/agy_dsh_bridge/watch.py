@@ -260,6 +260,8 @@ def _is_stalled(obj: dict[str, Any]) -> bool:
 def _display_state(obj: dict[str, Any]) -> str:
     raw = str(obj.get("state") or "unknown").strip()
     upper = raw.upper() if raw else "UNKNOWN"
+    if upper in ("CANCELLED", "CANCELED"):
+        return "CANCELLED"
     if _is_terminal(raw):
         return upper
     if _is_stalled(obj):
@@ -423,6 +425,9 @@ def render_swarm(sw: dict[str, Any]) -> list[str]:
     interrupted_count = _as_int(counts.get("interrupted"))
     if interrupted_count:
         counts_line += f"  intr={interrupted_count}"
+    cancelled_count = _as_int(counts.get("cancelled")) + _as_int(counts.get("canceled"))
+    if cancelled_count:
+        counts_line += f"  canc={cancelled_count}"
     lines.append(counts_line)
 
     usage = sw.get("usage") if isinstance(sw.get("usage"), dict) else {}
@@ -651,6 +656,55 @@ def _configure_stdout() -> None:
             pass
 
 
+def _print_worker_log(logs_dir: Path, query: str, max_lines: int = 60) -> int:
+    """Print the tail of the newest worker log matching *query*."""
+    workers_dir = logs_dir / "workers"
+    needle = query.strip().lower()
+
+    log_paths: list[Path] = []
+    if workers_dir.is_dir():
+        try:
+            log_paths = [p for p in workers_dir.glob("*.log") if p.is_file()]
+        except OSError:
+            log_paths = []
+
+    exact: list[tuple[float, Path]] = []
+    fuzzy: list[tuple[float, Path]] = []
+    for log_path in log_paths:
+        try:
+            mtime = log_path.stat().st_mtime
+        except OSError:
+            continue
+        stem = log_path.stem
+        meta = _read_json(workers_dir / f"{stem}.json") or {}
+        meta_id = str(meta.get("worker_id") or meta.get("id") or "").strip()
+        is_exact = stem == query or (meta_id and meta_id == query)
+        label = str(meta.get("label") or "").strip()
+        filename_hit = needle in log_path.name.lower()
+        label_hit = bool(needle and label and needle in label.lower())
+        if is_exact:
+            exact.append((mtime, log_path))
+        elif filename_hit or label_hit:
+            fuzzy.append((mtime, log_path))
+
+    matches = exact or fuzzy
+    if not matches:
+        _write(f"No worker log found matching '{query}' under {workers_dir}\n")
+        return 1
+
+    matches.sort(key=lambda item: item[0], reverse=True)
+    chosen = matches[0][1]
+    try:
+        raw_lines = chosen.read_text(encoding="utf-8", errors="replace").splitlines()
+    except Exception as exc:
+        _write(f"Failed to read worker log {chosen}: {exc}\n")
+        return 1
+
+    tail = raw_lines[-max_lines:]
+    _write("\n".join(tail) + ("\n" if tail else ""))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="watch-dsh",
@@ -678,10 +732,41 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="do not emit ANSI clear screen codes",
     )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="launch the local HTTP/SSE web dashboard instead",
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="web bind host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="web bind port (default: 8765)")
+    parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="do not open a browser window when launching --web",
+    )
+    parser.add_argument(
+        "--worker",
+        metavar="ID_OR_LABEL",
+        default=None,
+        help="print the last 60 lines of the newest matching worker log and exit",
+    )
     args = parser.parse_args(argv)
 
     _configure_stdout()
     logs_dir = args.logs_dir if args.logs_dir is not None else None
+
+    if args.worker is not None:
+        return _print_worker_log(resolve_logs_dir(logs_dir), args.worker)
+
+    if args.web:
+        from agy_dsh_bridge import web_watch
+
+        return web_watch.serve(
+            logs_dir=logs_dir,
+            host=args.host,
+            port=args.port,
+            open_browser=not args.no_open,
+        )
 
     if args.once:
         _write(render(logs_dir) + "\n")
