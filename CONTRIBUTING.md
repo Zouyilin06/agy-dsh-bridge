@@ -34,7 +34,13 @@ CI runs the same commands on Ubuntu, Windows, and macOS with Python 3.10, 3.12, 
 | `src/agy_dsh_bridge/mcp_server.py` | JSON-RPC 2.0 MCP stdio server, tool schemas, worker and swarm orchestration. |
 | `src/agy_dsh_bridge/discovery.py` | DeepSeek Harness discovery, environment resolution, PID liveness, process-tree termination. |
 | `src/agy_dsh_bridge/telemetry.py` | Live event tracking, token/cache/speed accounting, atomic status writes, liveness reconciliation. |
+| `src/agy_dsh_bridge/jobs.py` | Thread-safe async job registry, wait events, cancellation, and active-process tracking. |
+| `src/agy_dsh_bridge/overlays.py` | Temporary Cordis `--patch` model/provider overlays and cleanup. |
+| `src/agy_dsh_bridge/worktrees.py` | Git worktree isolation, diff inspection, and cleanup for swarms. |
+| `src/agy_dsh_bridge/presets.py` | Skill-catalog preset definitions and include/exclude resolution. |
+| `src/agy_dsh_bridge/token_audit.py` | Read-only raw-ledger token health report and context-budget warnings. |
 | `src/agy_dsh_bridge/watch.py` | ASCII live dashboard for single runs, agentic runs, and swarms. |
+| `src/agy_dsh_bridge/web_watch.py` | Zero-dependency loopback HTTP/SSE browser dashboard. |
 | `src/agy_dsh_bridge/sync.py` | Antigravity skill and public HTTP MCP sync, managed Cordis patch updates, headless bootstrap. |
 | `src/agy_dsh_bridge/installer.py` | Native plugin bundle installer and global MCP registration. |
 | `tests/` | `unittest` test suite discovered by `python -m unittest discover -s tests -v`. |

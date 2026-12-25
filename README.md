@@ -52,7 +52,7 @@ flowchart LR
 
 ## Key Features
 
-- **Zero-dependency Python 3.10+ stdlib:** The MCP stdio server, discovery helpers, telemetry tracker, installer, sync tool, and dashboard use only the Python standard library.
+- **Zero-dependency Python 3.10+ stdlib:** The MCP stdio server, discovery helpers, telemetry tracker, installer, sync tool, token-health audit, and dashboard use only the Python standard library.
 - **Concurrent MCP stdio loop:** JSON-RPC requests run on a thread pool with serialized stdout writes, so long workers and background swarms never block `ping`, status, wait, or cancel requests.
 - **`/dsh` standard, agentic, and swarm modes:** Run one direct worker, one autonomous plan/implement/verify/fix worker, or a parallel swarm of up to 8 workers (default concurrency: 4).
 - **Async swarms and cancellation:** Start a swarm in the background with `dsh_swarm_start`, poll with `dsh_wait`, monitor with `dsh_status`, and stop a worker, swarm, or job with `dsh_cancel` (which terminates the process tree).
@@ -62,6 +62,7 @@ flowchart LR
 - **Windows/POSIX process-tree timeout and idle timeout guard:** Enforces total and optional idle timeouts, then terminates the worker process tree with `taskkill /F /T` on Windows or process-group `SIGKILL` on POSIX.
 - **PID liveness reconciliation (`STALLED!` / `INTERRUPTED`):** Reconciles status files against live bridge PIDs so stale records show `INTERRUPTED`; live workers with no events for 45s are highlighted as `STALLED!`.
 - **Live multi-worker monitors:** `watch-dsh` renders an ASCII dashboard and `watch.py --web` serves a zero-dependency local HTTP/SSE browser dashboard with per-worker log tails; `watch.py --worker <ID_OR_LABEL>` prints the tail of one worker log.
+- **Raw-ledger token health audit:** `agy-dsh-audit` (or `python -m agy_dsh_bridge.token_audit`) reports per-agent tokens, prompt per call, cache hit, session concentration, reread factor, and soft context-budget warnings from local raw usage metadata. It is especially useful when a ccusage run reports skipped Antigravity inputs.
 - **Cross-platform skill/MCP sync, lean presets, and headless bootstrap:** `sync.py` validates and syncs Antigravity skills into a managed Cordis profile block, supports `--preset minimal|coding|science|full` to cut startup tokens, can mount OAuth-free public HTTP MCP servers on demand, and can bootstrap the DeepSeek Harness headless profile.
 - **Session continuity and health checks:** MCP tools for resuming a session (`dsh_resume`), inspecting reconciled status (`dsh_status`), and checking DeepSeek Harness readiness (`dsh_health`).
 
@@ -314,6 +315,21 @@ Illustrative swarm preview:
 ```
 
 `STALLED!` means the bridge is alive but the worker has been idle for at least 45 seconds. `INTERRUPTED` means the recorded bridge PID is no longer running, so the displayed state is stale rather than active.
+
+### Token health and context budget
+
+Run the raw-ledger audit when you need to explain a ccusage number or check whether context is growing out of control:
+
+```bash
+agy-dsh-audit --date 2026-01-15
+PYTHONPATH=src python -m agy_dsh_bridge.token_audit --date 2026-01-15 --json
+```
+
+The report reads local token-usage metadata only (no prompt text) from the Antigravity transcripts under `~/.gemini/antigravity/brain` and DSH session logs under `~/.dsh/sessions`. Use `--antigravity-root` or `--dsh-home` to override those roots. DSH `.zstd` logs are decompressed in memory with `ZSTD_BIN`, `--zstd-bin`, or `zstd` on `PATH`; an unavailable decompressor is reported as an incomplete input rather than crashing. `--date YYYY-MM-DD` selects a local calendar day, and `--json` emits the machine-readable report.
+
+The audit reports raw model-call totals and prompt statistics separately from Antigravity checkpoint rows, includes gross output (for Antigravity that includes hidden reasoning), and emits soft warnings for an average Antigravity prompt above 100k tokens, any Antigravity session above 10M tokens, a reread factor above 15x, or more than 10% of Antigravity model calls with cache hit below 80%. Missing/unreadable inputs or malformed rows set `complete=false`; scripts using `--json` should check that field as well as the warnings. A `skipped N inputs` warning from ccusage means its total is incomplete; do not compare it with an earlier screenshot as if tokens had disappeared.
+
+Keep the planner's context small: prefer a fresh Antigravity thread for each task or major phase, write a compact handoff (goal, decisions, files, next step, verification) around 60k-80k prompt tokens, avoid switching model families inside a long thread, and send bulky reads/tests to scoped DSH workers rather than pasting logs into the planner. See `skills/dsh/SKILL.md` and `rules/AGENTS.md` for the workflow guardrails.
 
 ## Environment Variables
 

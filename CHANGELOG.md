@@ -4,6 +4,18 @@ All notable changes to `agy-dsh-bridge` are documented in this file.
 
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- `agy-dsh-audit` / `python -m agy_dsh_bridge.token_audit`: read-only raw-ledger token health report for Antigravity and DSH, with per-agent prompt statistics, session concentration, reread factor, and context-budget warnings. An optional external `zstd` executable decompresses DSH session logs.
+- Planner context-budget, compact-handoff, model-switch, and scoped-delegation guidance in `skills/dsh/SKILL.md` and `rules/AGENTS.md`, plus README and contributor-layout documentation.
+
+### Fixed
+
+- `LiveTracker._record_usage` now recovers the cache-read residual from `totalTokens` when a retried `step_end` event omits `cacheReadTokens`. This corrects live cache-hit/read totals while leaving explicit cache values and all other usage paths unchanged.
+- `scan_http_mcps` now honors the resolved preset `include`/`exclude` filters, matching the skill scan; current `minimal`/`coding` presets still retain the Gemini docs MCP because `gemini-api` remains included.
+
 ## [2.2.0] - 2026-12-25
 
 ### Added

@@ -145,6 +145,17 @@ python src/agy_dsh_bridge/sync.py --preset minimal --dry-run
 python src/agy_dsh_bridge/sync.py --preset coding --profile all
 ```
 
+## Context budget and handoff
+
+The Antigravity planner's prompt is charged again on every model call. A few long-lived threads can dominate total usage even when each delegated worker is efficient. Keep the planner's context deliberately small:
+
+- **Start fresh for each task or major phase.** Do not resume a multi-day thread just for convenience. When a thread reaches roughly 60k-80k prompt tokens, or before switching to an unrelated task, write a compact handoff and continue in a new thread.
+- **Handoff contents:** goal, decisions already made, files/paths changed, exact next step, verification still needed, and unresolved questions. Do not carry raw logs, screenshots, full file dumps, or tool transcripts into the new thread.
+- **Keep one model family per long thread.** If a different model/tier is needed for a turn, expect a cold context prefill. Start a new thread with the handoff instead of switching mid-thread at high context.
+- **Keep bulky output out of the planner.** Run large searches, tests, and repetitive edits through a scoped DSH worker, or save the full output to a file and give the planner only the relevant paths/summary. Prefer a few precisely scoped workers; every subagent starts with its own prompt/tool-schema overhead.
+- **Use premium tiers deliberately.** Reserve the higher-priced model tiers for work that needs them; use a cheaper suitable route for routine searches/summaries when acceptance holds.
+- **Check the raw ledger.** Run `agy-dsh-audit` (or `python -m agy_dsh_bridge.token_audit`) for the daily per-agent report: calls, prompt per call, cache hit, uncached input, session concentration, reread factor, and guardrail warnings. It reads local raw logs only. A ccusage `skipped N inputs` warning means the total is incomplete; do not treat it as a saving.
+
 ## Prompt hygiene
 
 - Never include secrets, API keys, or credentials in delegated prompts; reference environment variables or credential stores by name only.
