@@ -23,6 +23,7 @@ agy-dsh-bridge = "agy_dsh_bridge.mcp_server:main"
 agy-dsh-sync = "agy_dsh_bridge.sync:main"
 agy-dsh-watch = "agy_dsh_bridge.watch:main"
 agy-dsh-install = "agy_dsh_bridge.installer:main"
+agy-dsh-audit = "agy_dsh_bridge.token_audit:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
