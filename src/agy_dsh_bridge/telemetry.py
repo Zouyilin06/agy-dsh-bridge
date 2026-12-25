@@ -565,11 +565,15 @@ class LiveTracker:
         idle_timed_out: bool = False,
         stderr_text: str = "",
         result_limit: int = MAX_LOG_CHARS,
+        cancelled: bool = False,
     ) -> dict[str, Any]:
         with self._lock:
             self.exit_code = exit_code
             self.active_tool = None
-            if timed_out or idle_timed_out:
+            if cancelled:
+                self.state = "cancelled"
+                self.last_message = "Cancelled"
+            elif timed_out or idle_timed_out:
                 self.state = "timeout"
                 if idle_timed_out:
                     self.last_message = "Idle timeout (no activity)"
@@ -596,6 +600,8 @@ class LiveTracker:
             if self.session_id:
                 out.append(f"session_id: {self.session_id}")
             out.append(f"mode: {self.mode} | exit_code: {exit_code}")
+            if cancelled:
+                out.append("cancelled: true")
             if idle_timed_out:
                 out.append("idle_timed_out: true")
             elif timed_out:
@@ -636,7 +642,8 @@ class LiveTracker:
                 "exit_code": exit_code,
                 "timed_out": timed_out,
                 "idle_timed_out": idle_timed_out,
-                "is_error": exit_code != 0 or bool(self.errors),
+                "cancelled": cancelled,
+                "is_error": bool(cancelled) or exit_code != 0 or bool(self.errors),
                 "snapshot": snap,
                 "text": "\n".join(out).strip() or "(no output)",
                 "answer": truncate(answer, result_limit) if answer else "",
