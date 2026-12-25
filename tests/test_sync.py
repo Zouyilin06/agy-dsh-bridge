@@ -70,6 +70,26 @@ class SyncTests(unittest.TestCase):
             all_mcps = sync.scan_http_mcps(plugins_dir, include_oauth=True)
             self.assertEqual(len(all_mcps), 2)
 
+    def test_scan_http_mcps_applies_include_exclude_filters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            plugins_dir = Path(tmp) / "plugins"
+            for plugin, server in (("keep", "docs"), ("drop", "other")):
+                (plugins_dir / plugin).mkdir(parents=True)
+                (plugins_dir / plugin / "mcp_config.json").write_text(
+                    json.dumps(
+                        {"mcpServers": {server: {"serverUrl": "https://example.com/mcp"}}}
+                    ),
+                    encoding="utf-8",
+                )
+            self.assertEqual(
+                [m["plugin"] for m in sync.scan_http_mcps(plugins_dir, exclude={"drop"})],
+                ["keep"],
+            )
+            self.assertEqual(
+                [m["plugin"] for m in sync.scan_http_mcps(plugins_dir, include={"drop"})],
+                ["drop"],
+            )
+
     def test_update_idempotent_backup_and_remove(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             patch_path = Path(tmp) / "cordis.patch.yml"

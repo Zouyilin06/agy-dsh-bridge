@@ -129,13 +129,22 @@ def scan_plugins(
     return plugin_infos, depth0_skills, duplicates
 
 
-def scan_http_mcps(plugins_dir: Path, include_oauth: bool = False) -> list[dict[str, Any]]:
+def scan_http_mcps(
+    plugins_dir: Path,
+    include_oauth: bool = False,
+    include: set[str] | None = None,
+    exclude: set[str] | None = None,
+) -> list[dict[str, Any]]:
     """Discover remote HTTP MCP server declarations from plugin mcp_config.json files."""
     found: list[dict[str, Any]] = []
     if not plugins_dir.is_dir():
         return found
     for mcp_file in sorted(plugins_dir.glob("*/mcp_config.json")):
         plugin = mcp_file.parent.name
+        if include and plugin not in include:
+            continue
+        if exclude and plugin in exclude:
+            continue
         try:
             cfg = json.loads(mcp_file.read_text(encoding="utf-8"))
         except Exception:
@@ -467,7 +476,16 @@ def main(argv: list[str] | None = None) -> int:
     include, exclude = resolve_preset_filters(args.preset, include, exclude)
 
     plugin_infos, depth0_skills, duplicates = scan_plugins(args.plugins_dir, include, exclude)
-    mcps = scan_http_mcps(args.plugins_dir, include_oauth=False) if args.with_public_mcp else []
+    mcps = (
+        scan_http_mcps(
+            args.plugins_dir,
+            include_oauth=False,
+            include=include,
+            exclude=exclude,
+        )
+        if args.with_public_mcp
+        else []
+    )
     total_skills = sum(i["count"] for i in plugin_infos)
     total_chars = sum(i["fm_chars"] for i in plugin_infos)
 
