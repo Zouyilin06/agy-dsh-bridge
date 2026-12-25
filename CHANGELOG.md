@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes to `agy-dsh-bridge` are documented in this file.
+
+The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
+
+## [2.1.0] - 2026-12-25
+
+### Added
+
+- Native Antigravity plugin bundle installation through `installer.py --target plugin`, plus global MCP registration through `--target global-mcp`, with `--dry-run`, `--python`, `--sync-skills`, `--bootstrap-headless`, and a readiness summary.
+- Cross-platform skill and MCP sync through `sync.py`: validates Antigravity `SKILL.md` frontmatter, maintains a managed Cordis patch block for `desktop`, `headless`, or `all` profiles, supports OAuth-free public HTTP MCP mounting with on-demand tool loading (`--with-public-mcp`), depth-0 skill mirroring (`--copy-depth0`), backups, and managed-block removal (`--remove`).
+- Headless profile bootstrapping (`--bootstrap-headless`): restores saved credential entries and mirrors desktop LLM configuration blocks into the headless `cordis.patch.yml` with backups.
+- Process-tree timeout and optional idle timeout guards that terminate workers and their children using `taskkill /F /T` on Windows and process-group `SIGKILL` on POSIX; per-worker `idle_timeout_seconds` is supported for single, resume, and swarm calls.
+- PID liveness reconciliation that flags stale active records as `INTERRUPTED` when the bridge PID is gone, and highlights live workers idle for 45s or more as `STALLED!`.
+- Live dashboard enhancements: `--once`, `--interval`, `--logs-dir`, `--no-clear`, cache-hit bar, per-worker token/cache/tok-s columns, and effective swarm output throughput.
+- `unittest` test suite and GitHub Actions CI matrix covering Ubuntu, Windows, and macOS on Python 3.10, 3.12, and 3.13.
+- Repository documentation: `README.md`, `CONTRIBUTING.md`, and `CHANGELOG.md`.
+
+### Changed
+
+- Made discovery, path handling, logging, installation, and sync platform-neutral through `DSH_CMD`, `DSH_HOME`, `DSH_PROFILE`, and `DSH_BRIDGE_LOGS_DIR`; the runtime remains standard-library-only on Python 3.10+.
+- Updated the plugin manifest and package metadata to version 2.1.0.
+- The watch dashboard now reconciles liveness and tolerates partial, stale, or malformed status fields without crashing.
+
+### Fixed
+
+- Stale `running` records left by a crashed or killed bridge process now display as `INTERRUPTED` instead of appearing active.
+- Timed-out and idle-timed-out workers now clean up their child process trees instead of leaving orphaned processes behind.
+- Legacy and partial status documents no longer break dashboard rendering.
+
+## [2.0.0] - 2026-12-18
+
+### Added
+
+- Agentic execution mode (`mode="agentic"`): prepends autonomous plan -> implement -> verify -> fix instructions and defaults `approval_policy` to `never`.
+- Parallel swarm execution through `dsh_swarm`: runs up to 8 DeepSeek Harness workers concurrently (default `max_parallel` is 4), each with its own worker identity, live log, and session; returns aggregate usage, per-worker summaries, and session IDs.
+- Per-task swarm options: `label`, `prompt`, `cwd`, `permission_mode`, `add_dirs`, and `idle_timeout_seconds`, plus warnings when multiple writable workers share a `cwd`.
+- Session continuation through `dsh_resume` and live status reporting through `dsh_status`.
+
+### Changed
+
+- Swarms default to agentic mode and non-interactive `approval_policy="never"` unless overridden.
+- Worker timeouts default to 600 seconds and are capped at 1800 seconds; default parallelism is 4 with a hard cap of 8.
+
+## [1.1.0] - 2026-12-10
+
+### Added
+
+- Streaming `LiveTracker` for DeepSeek Harness `--json` events: sessions, turns, steps, tool calls/results, errors, final text, token usage, cache reads/writes, cache-hit percentage, and output tokens per second.
+- Per-worker logs and atomic JSON status files under `<DSH_HOME>/bridge-logs/workers`, swarm snapshots under `swarms`, and pruning of old worker records.
+- MCP progress notifications when the client supplies a progress token.
+- `dsh_status` for reporting latest run, active workers, and latest swarm data.
+- `watch-dsh` live terminal monitor (Windows `.cmd` and POSIX `.sh`) with multi-worker table, cache bar, single-run details, and `--once` / `--interval` options.
+
+### Changed
+
+- Worker summaries now include session ID, elapsed time, step and tool counts, token/cache/speed usage lines, and live log paths.
+
+## [1.0.0] - 2026-12-01
+
+### Added
+
+- Initial zero-dependency MCP stdio bridge (`mcp_server.py`) using JSON-RPC 2.0 and supporting protocol versions `2025-03-26` and `2024-11-05`.
+- `dsh_run` tool for delegating a prompt to DeepSeek Harness in the headless profile and returning the answer and session ID.
+- `dsh_health` readiness check for the DeepSeek Harness executable, profile patch, logs directory, and Python runtime.
+- Cross-platform DeepSeek Harness discovery with environment overrides for custom installations, home directories, and profiles.
