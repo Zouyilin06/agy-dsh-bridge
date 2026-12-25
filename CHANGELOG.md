@@ -4,6 +4,24 @@ All notable changes to `agy-dsh-bridge` are documented in this file.
 
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
+## [2.2.0] - 2026-12-25
+
+### Added
+
+- Asynchronous swarm tools: `dsh_swarm_start` launches a swarm in the background and returns immediately with a `swarm_id`; `dsh_wait` waits up to `max_wait_seconds` (default 120, capped at 150) and returns either the finished swarm report or live reconciled status; `dsh_cancel` terminates a worker, swarm, or background job process tree. Running swarms remain visible through `dsh_status`.
+- Concurrent MCP stdio request loop: JSON-RPC requests are dispatched to a thread pool with serialized stdout writes, so long-running `dsh_run`/`dsh_swarm` calls no longer block `ping`, `dsh_wait`, `dsh_cancel`, or status requests.
+- Automatic git worktree isolation for swarms: `isolate_worktrees` (default `false`) and `base_ref` (default `HEAD`) give each writable worker its own worktree and `dsh/<swarm_id>/<n>-<label>` branch under `<logs>/worktrees/<swarm_id>/`, record branch, diff stat, and worktree path in worker results, roll back worktrees if creation fails, and suppress shared-`cwd` warnings when isolation is active. New `dsh_worktree_cleanup` tool removes a swarm's worktrees, prunes metadata, and optionally deletes its branches (`delete_branches`).
+- Per-worker model/provider routing: `model` and `provider` can be set per task and/or at the run or swarm level. Temporary Cordis `--patch` overlays override `agent-default-model` while preserving the configured provider when `provider` is omitted; overlays are cleaned up after each run.
+- `retry_on_idle` auto-resume for `dsh_run`, `dsh_resume`, and swarm tasks (default 0, capped at 2): after an idle timeout, the worker resumes its existing session with a continuation prompt.
+- Lean skill presets for `sync.py`: `--preset minimal|coding|science|full` (default `full`) and `--list-presets`. Presets trade startup token cost against plugin breadth, and explicit `--include`/`--exclude` flags override or extend them.
+- Zero-dependency HTTP/SSE browser dashboard via `watch.py --web` (also reachable through the `bin/watch-dsh` wrappers), with `--host`, `--port`, `--no-open`, `/api/status`, an `/events` SSE stream, and a per-worker log tail endpoint. Standalone `web_watch.py` entry point supports `--logs-dir`, `--host`, `--port`, and `--no-browser`.
+- `watch.py --worker <ID_OR_LABEL>` prints the last 60 lines of the newest matching worker log and exits, preferring exact worker IDs and falling back to fuzzy filename or label matches.
+
+### Changed
+
+- Updated the package metadata and plugin manifest to version 2.2.0.
+- Swarm reports now include per-worker `branch`, `diff_stat`, and `worktree_path` metadata when isolation is enabled, and status snapshots include `changed_files` and `has_changes`.
+
 ## [2.1.0] - 2026-12-25
 
 ### Added
