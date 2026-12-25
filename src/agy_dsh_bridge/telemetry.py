@@ -517,6 +517,18 @@ class LiveTracker:
         cr_t = int(usage.get("cacheReadTokens") or 0)
         cw_t = int(usage.get("cacheWriteTokens") or 0)
         tot_t = usage.get("totalTokens")
+        if (
+            "cacheReadTokens" not in usage
+            and isinstance(tot_t, (int, float))
+            and not isinstance(tot_t, bool)
+        ):
+            # Providers report totalTokens inclusive of cached input, and
+            # reasoning is already included in outputTokens. Retried step_end
+            # events may omit cacheReadTokens while keeping totalTokens intact,
+            # so recover only a positive residual; an explicit value is kept.
+            residual = int(tot_t) - in_t - out_t - cw_t
+            if residual > 0:
+                cr_t = residual
 
         self.input_tokens += in_t
         self.output_tokens += out_t
