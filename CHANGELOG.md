@@ -4,7 +4,7 @@ All notable changes to `agy-dsh-bridge` are documented in this file.
 
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-25
 
 ### Added
 
