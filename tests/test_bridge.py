@@ -187,7 +187,18 @@ class McpServerTests(unittest.TestCase):
         tools_resp = self._send({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
         tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
         self.assertEqual(
-            tool_names, {"dsh_run", "dsh_swarm", "dsh_resume", "dsh_status", "dsh_health"}
+            tool_names,
+            {
+                "dsh_run",
+                "dsh_swarm",
+                "dsh_swarm_start",
+                "dsh_wait",
+                "dsh_cancel",
+                "dsh_worktree_cleanup",
+                "dsh_resume",
+                "dsh_status",
+                "dsh_health",
+            },
         )
 
         health = self._send(
@@ -327,6 +338,195 @@ class ProcessTimeoutAndSwarmTests(unittest.TestCase):
             self.assertIn("succeeded: 2/2", report)
             self.assertIn("WARNING: Multiple writable workers shared cwd", report)
             self.assertIn("cache_read=800", report)
+
+    def test_retry_on_idle_resumes_and_completes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake = tmp_path / "retry_mock_dsh.py"
+            fake.write_text(
+                textwrap.dedent(
+                    """\
+                    import json, sys, time
+                    args = sys.argv[1:]
+                    sid = "session-idle-retry"
+                    if "--session-id" in args:
+                        idx = args.index("--session-id")
+                        resumed_sid = args[idx + 1] if idx + 1 < len(args) else ""
+                        text = "RESUMED_OK" if resumed_sid == sid else "WRONG_SESSION"
+                        print(json.dumps({
+                            "type": "final",
+                            "sessionId": resumed_sid,
+                            "reason": {"kind": "completed"},
+                            "text": text,
+                        }), flush=True)
+                    else:
+                        print(json.dumps({"type": "session", "sessionId": sid}), flush=True)
+                        time.sleep(30)
+                    """
+                ),
+                encoding="utf-8",
+            )
+            logs_dir = tmp_path / "logs"
+            start = time.monotonic()
+            with mock.patch.dict(os.environ, {"DSH_CMD": str(fake)}):
+                res = mcp_server.run_dsh_worker(
+                    prompt="retry test",
+                    cwd=tmp,
+                    timeout_seconds=15,
+                    idle_timeout_seconds=1.2,
+                    retry_on_idle=1,
+                    logs_dir=logs_dir,
+                )
+            elapsed = time.monotonic() - start
+            self.assertEqual(res["state"], "completed")
+            self.assertFalse(res["is_error"])
+            self.assertEqual(res["answer"], "RESUMED_OK")
+            self.assertIn("RESUMED_OK", res["text"])
+            self.assertLess(elapsed, 10.0)
+
+    def test_patch_argv_placement_and_overlay_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake = tmp_path / "argv_mock_dsh.py"
+            fake.write_text(
+                textwrap.dedent(
+                    """\
+                    import json, sys
+                    from pathlib import Path
+                    Path("argv.json").write_text(
+                        json.dumps(sys.argv[1:]), encoding="utf-8"
+                    )
+                    print(json.dumps({
+                        "type": "final",
+                        "sessionId": "session-patch",
+                        "reason": {"kind": "completed"},
+                        "text": "PATCH_OK",
+                    }), flush=True)
+                    """
+                ),
+                encoding="utf-8",
+            )
+            logs_dir = tmp_path / "logs"
+            dsh_home = tmp_path / "dsh_home"
+            env = {
+                "DSH_CMD": str(fake),
+                "DSH_HOME": str(dsh_home),
+                "DSH_BRIDGE_LOGS_DIR": str(logs_dir),
+            }
+            with mock.patch.dict(os.environ, env):
+                res = mcp_server.run_dsh_worker(
+                    prompt="patch test",
+                    cwd=tmp,
+                    timeout_seconds=10,
+                    logs_dir=logs_dir,
+                    model="overlay-test-model",
+                )
+            self.assertEqual(res["state"], "completed")
+            self.assertEqual(res["answer"], "PATCH_OK")
+
+            argv = json.loads((tmp_path / "argv.json").read_text(encoding="utf-8"))
+            self.assertIn("--patch", argv)
+            self.assertIn("--json", argv)
+            patch_idx = argv.index("--patch")
+            json_idx = argv.index("--json")
+            self.assertLess(patch_idx, json_idx)
+            self.assertLess(patch_idx + 1, len(argv))
+            overlay_path = Path(argv[patch_idx + 1])
+            self.assertEqual(overlay_path.parent, logs_dir / "overlays")
+            self.assertFalse(overlay_path.exists())
+
+    def test_swarm_start_status_and_wait_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake = tmp_path / "swarm_mock_dsh.py"
+            fake.write_text(
+                textwrap.dedent(
+                    """\
+                    import json, os, sys, time
+                    from pathlib import Path
+                    prompt = sys.stdin.read().strip()
+                    sid = "session-swarm-e2e"
+                    print(json.dumps({"type": "session", "sessionId": sid}), flush=True)
+                    gate = os.environ.get("MOCK_SWARM_GATE")
+                    if gate:
+                        deadline = time.time() + 10
+                        while not Path(gate).exists() and time.time() < deadline:
+                            time.sleep(0.05)
+                    print(json.dumps({
+                        "type": "status", "phase": "step_start", "turn": 1, "step": 1
+                    }), flush=True)
+                    print(json.dumps({
+                        "type": "status", "phase": "step_end", "turn": 1, "step": 1,
+                        "usage": {
+                            "inputTokens": 100, "outputTokens": 20,
+                            "cacheReadTokens": 50, "totalTokens": 120,
+                        },
+                    }), flush=True)
+                    print(json.dumps({
+                        "type": "final",
+                        "sessionId": sid,
+                        "reason": {"kind": "completed"},
+                        "text": "SWARM_OK:" + prompt,
+                    }), flush=True)
+                    """
+                ),
+                encoding="utf-8",
+            )
+            logs_dir = tmp_path / "logs"
+            dsh_home = tmp_path / "dsh_home"
+            gate = tmp_path / "swarm.gate"
+            env = {
+                "DSH_CMD": str(fake),
+                "DSH_HOME": str(dsh_home),
+                "DSH_BRIDGE_LOGS_DIR": str(logs_dir),
+                "MOCK_SWARM_GATE": str(gate),
+            }
+            with mock.patch.dict(os.environ, env):
+                start_text, start_err = mcp_server.handle_tool_call(
+                    "dsh_swarm_start",
+                    {
+                        "cwd": tmp,
+                        "mode": "standard",
+                        "max_parallel": 1,
+                        "tasks": [{"label": "alpha", "prompt": "swarm task"}],
+                    },
+                )
+                self.assertFalse(start_err)
+                start_payload = json.loads(start_text)
+                swarm_id = start_payload["swarm_id"]
+                self.assertEqual(start_payload["status"], "started")
+                self.assertEqual(start_payload["total_workers"], 1)
+
+                status_payload = None
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    status_text, status_err = mcp_server.handle_tool_call(
+                        "dsh_status", {}
+                    )
+                    self.assertFalse(status_err)
+                    try:
+                        parsed = json.loads(status_text)
+                    except json.JSONDecodeError:
+                        parsed = None
+                    if isinstance(parsed, dict) and parsed.get("latest_swarm"):
+                        status_payload = parsed
+                        break
+                    time.sleep(0.05)
+                self.assertIsNotNone(status_payload)
+                assert status_payload is not None
+                latest_swarm = status_payload["latest_swarm"]
+                self.assertEqual(latest_swarm.get("swarm_id"), swarm_id)
+                self.assertIn(latest_swarm.get("state"), ("running", "completed"))
+
+                gate.write_text("go\n", encoding="utf-8")
+                wait_text, wait_err = mcp_server.handle_tool_call(
+                    "dsh_wait",
+                    {"job_id": swarm_id, "max_wait_seconds": 15},
+                )
+                self.assertFalse(wait_err)
+                self.assertIn("state: completed", wait_text)
+                self.assertIn("succeeded: 1/1", wait_text)
+                self.assertIn("SWARM_OK:swarm task", wait_text)
 
 
 if __name__ == "__main__":
