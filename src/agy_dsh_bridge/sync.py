@@ -23,6 +23,11 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agy_dsh_bridge.discovery import resolve_dsh_home
+from agy_dsh_bridge.presets import (
+    PRESETS,
+    format_presets_table,
+    resolve_preset_filters,
+)
 
 START_MARKER = "# >>> ANTIGRAVITY SYNC START >>>"
 END_MARKER = "# <<< ANTIGRAVITY SYNC END <<<"
@@ -405,6 +410,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include", help="Comma-separated plugin folder names to include.")
     parser.add_argument("--exclude", help="Comma-separated plugin folder names to exclude.")
     parser.add_argument(
+        "--preset",
+        choices=sorted(PRESETS.keys()),
+        default="full",
+        help="Plugin preset to apply (default: full).",
+    )
+    parser.add_argument(
+        "--list-presets",
+        action="store_true",
+        help="List available presets and exit.",
+    )
+    parser.add_argument(
         "--with-public-mcp",
         action="store_true",
         help="Also mount public OAuth-free HTTP MCP servers with toolLoading: on-demand.",
@@ -431,6 +447,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.list_presets:
+        print(format_presets_table())
+        return 0
+
     profiles = _target_profiles(args.profile)
 
     if args.remove:
@@ -444,6 +464,7 @@ def main(argv: list[str] | None = None) -> int:
 
     include = {x.strip() for x in args.include.split(",") if x.strip()} if args.include else None
     exclude = {x.strip() for x in args.exclude.split(",") if x.strip()} if args.exclude else None
+    include, exclude = resolve_preset_filters(args.preset, include, exclude)
 
     plugin_infos, depth0_skills, duplicates = scan_plugins(args.plugins_dir, include, exclude)
     mcps = scan_http_mcps(args.plugins_dir, include_oauth=False) if args.with_public_mcp else []

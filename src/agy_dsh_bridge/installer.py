@@ -27,6 +27,7 @@ from agy_dsh_bridge.discovery import (
     resolve_dsh_invocation,
     resolve_headless_patch_path,
 )
+from agy_dsh_bridge.presets import PRESETS
 from agy_dsh_bridge.sync import main as sync_main
 
 BUNDLE_ITEMS = (
@@ -195,6 +196,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Restore saved credentials and mirror desktop LLM config into headless profile.",
     )
     parser.add_argument(
+        "--preset",
+        choices=sorted(PRESETS.keys()),
+        default="full",
+        help="Plugin preset to pass through to agy-dsh-sync (default: full).",
+    )
+    parser.add_argument(
         "--with-public-mcp",
         action="store_true",
         help="Pass --with-public-mcp through to agy-dsh-sync.",
@@ -245,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
             sync_argv.append("--with-public-mcp")
         if args.copy_depth0:
             sync_argv.append("--copy-depth0")
+        if args.sync_skills:
+            sync_argv += ["--preset", args.preset]
         if args.dry_run:
             sync_argv.append("--dry-run")
         print()
