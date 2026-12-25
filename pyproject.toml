@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agy-dsh-bridge"
-version = "2.1.0"
+version = "2.2.0"
 description = "Connect Google Antigravity (planner/reviewer) with DeepSeek Harness (executor) via zero-dependency MCP tools, /dsh workflows, skill sync, and a live multi-worker monitor."
 readme = "README.md"
 requires-python = ">=3.10"

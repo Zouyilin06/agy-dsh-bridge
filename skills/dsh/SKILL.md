@@ -1,6 +1,6 @@
 ---
 name: dsh
-description: Delegate work to DeepSeek Harness via /dsh, /dsh agentic, and /dsh swarm using the agy-dsh-bridge MCP tools for standard, autonomous, and parallel execution.
+description: Delegate work to DeepSeek Harness via /dsh, /dsh agentic, and /dsh swarm using the agy-dsh-bridge MCP tools for standard, autonomous, parallel, and long-running async swarm execution.
 ---
 
 # DSH Bridge
@@ -21,9 +21,13 @@ The planner remains responsible for final acceptance. Do not delegate planning o
 
 | Tool | Purpose | Key inputs |
 | --- | --- | --- |
-| `dsh_run` | Run one DeepSeek Harness worker. | `prompt`, `cwd`; optional `mode` (`standard` or `agentic`), `session_id`, `permission_mode`, `approval_policy`, `add_dirs`, `timeout_seconds`, `idle_timeout_seconds` |
-| `dsh_swarm` | Run independent tasks concurrently across multiple workers. | `tasks` (each with `label` and `prompt`, plus optional `cwd`, `permission_mode`, `add_dirs`, `idle_timeout_seconds`); optional default `cwd`, `mode` (default `agentic`), `permission_mode`, `approval_policy`, `max_parallel` (default 4, max 8), `timeout_seconds`, `idle_timeout_seconds` |
-| `dsh_resume` | Send follow-up instructions or review fixes to an existing session. | `session_id`, `prompt`, `cwd` (must match the session's recorded working directory); optional `mode` (default `standard`), `timeout_seconds`, `idle_timeout_seconds` |
+| `dsh_run` | Run one DeepSeek Harness worker. | `prompt`, `cwd`; optional `mode` (`standard` or `agentic`), `session_id`, `permission_mode`, `approval_policy`, `add_dirs`, `timeout_seconds`, `idle_timeout_seconds`, `model`, `provider`, `retry_on_idle` |
+| `dsh_swarm` | Run independent tasks concurrently across multiple workers and block until the swarm finishes. | `tasks` (each with `label` and `prompt`, plus optional `cwd`, `permission_mode`, `add_dirs`, `idle_timeout_seconds`, `model`, `provider`, `retry_on_idle`); optional default `cwd`, `mode` (default `agentic`), `permission_mode`, `approval_policy`, `max_parallel` (default 4, max 8), `timeout_seconds`, `idle_timeout_seconds`, `model`, `provider`, `retry_on_idle`, `isolate_worktrees` (default `false`), `base_ref` (default `HEAD`) |
+| `dsh_swarm_start` | Start a swarm asynchronously in the background. Returns immediately with a `swarm_id`. | Same inputs as `dsh_swarm` |
+| `dsh_wait` | Wait for a background swarm job, returning its report when done or live reconciled status while still running. | `job_id` (the `swarm_id` from `dsh_swarm_start`); optional `max_wait_seconds` (default 120, capped at 150) |
+| `dsh_cancel` | Cancel a running worker, swarm, or background job and terminate its process tree. | `target_id` (a `worker_id`, `swarm_id`, or background `job_id`) |
+| `dsh_worktree_cleanup` | Remove the git worktrees created for a swarm, optionally deleting their branches. | `cwd` (any directory inside the repo), `swarm_id`; optional `delete_branches` (default `false`) |
+| `dsh_resume` | Send follow-up instructions or review fixes to an existing session. | `session_id`, `prompt`, `cwd` (must match the session's recorded working directory); optional `mode` (default `standard`), `timeout_seconds`, `idle_timeout_seconds`, `model`, `provider`, `retry_on_idle` |
 | `dsh_status` | Inspect live status for the latest run, active workers, and latest swarm, including elapsed time, idle/stall warnings, tokens, cache hit %, and speed. | None |
 | `dsh_health` | Check whether the DeepSeek Harness executable and headless profile configuration are ready. | None |
 
@@ -55,6 +59,21 @@ Use only when the work decomposes into independent tasks, such as disjoint modul
 - Keep worker prompts self-contained and specify each worker's owned paths and deliverables.
 - Do not use `dsh_swarm` for trivial one-step edits or tightly coupled sequential steps; use a single `dsh_run`, direct edit, or `dsh_resume` instead.
 - Review and integrate worker results serially.
+- Override `model` and/or `provider` per worker in each task entry (or set swarm-wide defaults) to route different tasks to different models or providers. The same overrides apply to `dsh_run` and `dsh_resume`.
+- Set `isolate_worktrees: true` on `dsh_swarm`/`dsh_swarm_start` to automatically give each writable worker its own git worktree and branch under the bridge logs directory (`<logs>/worktrees/<swarm_id>/<idx>-<label>`, branch `dsh/<swarm_id>/<idx>-<label>`), based on `base_ref` (default `HEAD`). Read-only workers stay in the shared checkout. Use `dsh_worktree_cleanup` with the swarm's `cwd` and `swarm_id` after integrating results; set `delete_branches: true` to delete the temporary branches too.
+- Set `retry_on_idle` (swarm-wide and/or per task, default `0`, capped at `2`) to automatically resume a worker after an idle timeout before marking it failed.
+
+#### Async swarm workflow: `dsh_swarm_start` -> `dsh_wait` -> `dsh_status`/`dsh_cancel`
+
+For long swarms (expected to exceed about 2 minutes), do not hold a single blocking `dsh_swarm` call. Start the swarm asynchronously and poll it:
+
+1. Call `dsh_swarm_start` with the same arguments as `dsh_swarm` (including `isolate_worktrees: true` for writable workers). It returns immediately with `swarm_id`, `status`, `total_workers`, `mode`, `isolate_worktrees`, and `logs_dir`.
+2. Call `dsh_wait` with `job_id` set to the returned `swarm_id` and `max_wait_seconds` at or below `150` (default `120`).
+   - If the swarm finished, `dsh_wait` returns the full swarm report, including per-worker summaries, session IDs, and aggregate token/cache/speed stats.
+   - If it is still running when the wait expires, `dsh_wait` returns live reconciled JSON status with `done: false`, worker states, elapsed time, and counts.
+3. While still running, call `dsh_status` to inspect progress and idle/stall warnings, then call `dsh_wait` again to continue waiting. Repeat until `dsh_wait` returns the final report.
+4. If a worker or the whole swarm goes off track or must stop, call `dsh_cancel` with the `swarm_id` or a specific `worker_id`; the process tree is terminated.
+5. After integration, remove isolated worktrees with `dsh_worktree_cleanup`.
 
 ## Timeouts and idle handling
 
@@ -62,6 +81,7 @@ Use only when the work decomposes into independent tasks, such as disjoint modul
 - `idle_timeout_seconds` aborts a worker when no output arrives for that many seconds. The default is `0`, which disables idle timeout.
 - Set a nonzero `idle_timeout_seconds` (for example, `300`) for long unattended runs or swarms so stalled workers fail fast and release swarm slots. Keep it below the wall-clock timeout.
 - In `dsh_swarm`, set `idle_timeout_seconds` at the swarm level and/or per task as needed.
+- `retry_on_idle` automatically resumes a worker after an idle timeout, up to the configured retry count (default `0`, capped at `2`). It is available on `dsh_run`, `dsh_swarm`/`dsh_swarm_start` (swarm-wide and per task), and `dsh_resume`, and combines with `idle_timeout_seconds`.
 - Use `dsh_status` to watch elapsed time and idle/stall warnings.
 
 ## Parallel safety
@@ -72,15 +92,16 @@ Before launching a swarm, assign ownership explicitly and write the boundaries i
 
 - Assign every writable file, directory, and generated artifact to at most one worker. State owned paths in each prompt and forbid edits outside them.
 - Assign shared files, lockfiles, schemas, and generated outputs to a single owner, or resolve them serially.
-- For parallel writable workers, give each worker its own `git worktree` and branch so working trees, index state, and build outputs are isolated. For example, from the repository root:
+- For parallel writable workers, prefer setting `isolate_worktrees: true` on `dsh_swarm` or `dsh_swarm_start`. The bridge then automatically creates one `git worktree` and branch per writable worker (recording the `worktree` path and branch in the swarm/worker status) and sets each writable worker's `cwd` to its isolated checkout, so working trees, index state, and build outputs do not collide. Swarm results include the `swarm_id` needed for cleanup.
+- If you need manual isolation instead, give each worker its own `git worktree` and branch. For example, from the repository root:
 
   ```sh
   git worktree add ../wt-<label> -b dsh/<label> <base-ref>
   ```
 
-- Set each worker's `cwd` to its own worktree path, not the shared repository root. Do not pass `add_dirs` that point into another worker's checkout.
+- With manual isolation, set each worker's `cwd` to its own worktree path, not the shared repository root. Do not pass `add_dirs` that point into another worker's checkout.
 - Never run two writable workers against the same checkout or overlapping paths, and avoid concurrent git write operations (commit, checkout, merge, rebase) in the same worktree.
-- After review, integrate and merge worker branches serially in the planner/reviewer step, then remove temporary worktrees when done.
+- After review, integrate and merge worker branches serially in the planner/reviewer step, then remove temporary worktrees when done. For automatic swarm worktrees, call `dsh_worktree_cleanup` with the repo `cwd` and `swarm_id` (and `delete_branches: true` if the temporary `dsh/<swarm_id>/*` branches should be deleted).
 
 ### Read-only sharing safety
 
@@ -103,8 +124,26 @@ Use the live monitor alongside long runs and swarms:
 - **Windows:** `bin/watch-dsh.cmd`
 - **macOS/Linux:** `bin/watch-dsh.sh`
 - **Cross-platform Python:** `python -m agy_dsh_bridge.watch` (with the package installed or `agy_dsh_bridge` available on `PYTHONPATH`)
+- **Web dashboard:** `python -m agy_dsh_bridge.watch --web` (or pass `--web` to the wrapper scripts) launches the local HTTP/SSE dashboard on `127.0.0.1:8765` by default; configure it with `--host`, `--port`, and `--no-open` (do not open a browser).
+- **Single worker log:** `python -m agy_dsh_bridge.watch --worker <ID_OR_LABEL>` prints the last 60 lines of the newest matching worker log and exits.
 
 In the final handoff, report token, cache, and speed stats from the tool results or `dsh_status`: input/output/total tokens, cache hit %, and token speed (tok/s), plus elapsed time and any failed or timed-out workers. For swarms, include per-worker summaries and aggregate stats.
+
+## Skill sync presets
+
+`sync.py` (or `agy-dsh-sync`) supports `--preset minimal|coding|science|full` to control which Antigravity plugins are synced into the managed profile block:
+
+- `full` (default): include all discovered Antigravity plugins.
+- `minimal`: lean coding preset excluding heavy domain packs (animation, chemistry, genomics, scientific literature, structural biology, science overview, mumo, android CLI).
+- `coding`: developer, infra, browser, and docs plugins, excluding media and science packs.
+- `science`: scientific research plugins plus Gemini API docs.
+
+Use `--list-presets` to print the available presets. Explicit `--include`/`--exclude` filters combine with the preset (explicit includes override the preset include list; excludes are merged). For example:
+
+```sh
+python src/agy_dsh_bridge/sync.py --preset minimal --dry-run
+python src/agy_dsh_bridge/sync.py --preset coding --profile all
+```
 
 ## Prompt hygiene
 

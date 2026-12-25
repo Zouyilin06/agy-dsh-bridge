@@ -1,7 +1,7 @@
 {
   "name": "agy-dsh-bridge",
   "displayName": "Antigravity DSH Bridge",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Connect Google Antigravity (planner/reviewer) with DeepSeek Harness (executor) via zero-dependency MCP tools, /dsh standard/agentic/swarm workflows, skill sync, and a live multi-worker token/cache monitor.",
   "logo": "assets/logo.svg",
   "author": {
