@@ -222,7 +222,7 @@ def update_cordis_patch(patch_path: Path, block: str, dry_run: bool = False) -> 
             re.escape(START_MARKER) + r".*?" + re.escape(END_MARKER) + r"\r?\n?",
             re.DOTALL,
         )
-        updated = pattern.sub(block, existing, count=1)
+        updated = pattern.sub(lambda _: block, existing, count=1)
     else:
         if not existing:
             sep = ""

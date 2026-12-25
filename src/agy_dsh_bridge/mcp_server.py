@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -470,49 +471,24 @@ def run_dsh_worker(
         except Exception:
             pass
 
+    stdout_queue: queue.Queue[str | None] = queue.Queue()
+
+    def read_stdout() -> None:
+        if proc.stdout is None:
+            stdout_queue.put(None)
+            return
+        try:
+            for line in proc.stdout:
+                stdout_queue.put(line)
+        except Exception:
+            pass
+        finally:
+            stdout_queue.put(None)
+
     stderr_thread = threading.Thread(target=read_stderr, daemon=True)
+    stdout_thread = threading.Thread(target=read_stdout, daemon=True)
     stderr_thread.start()
-
-    stop_hb = threading.Event()
-    loop_done = threading.Event()
-
-    def heartbeat_loop() -> None:
-        nonlocal timed_out, idle_timed_out
-        deadline = time.monotonic() + timeout_s
-        while not stop_hb.wait(0.25):
-            if loop_done.is_set():
-                return
-            try:
-                tracker.heartbeat()
-            except Exception:
-                pass
-            hit_total = time.monotonic() >= deadline
-            hit_idle = False
-            if not hit_total and idle_timeout_s > 0:
-                try:
-                    hit_idle = tracker.idle_seconds() >= idle_timeout_s
-                except Exception:
-                    hit_idle = False
-            if hit_total or hit_idle:
-                if hit_total:
-                    timed_out = True
-                else:
-                    idle_timed_out = True
-                kill_process_tree(proc)
-                try:
-                    if proc.stdout is not None:
-                        proc.stdout.close()
-                except Exception:
-                    pass
-                try:
-                    if proc.stdin is not None:
-                        proc.stdin.close()
-                except Exception:
-                    pass
-                return
-
-    hb_thread = threading.Thread(target=heartbeat_loop, daemon=True)
-    hb_thread.start()
+    stdout_thread.start()
 
     try:
         if proc.stdin is not None:
@@ -521,28 +497,62 @@ def run_dsh_worker(
                 proc.stdin.close()
             except Exception:
                 pass
-        if proc.stdout is not None:
+
+        deadline = time.monotonic() + timeout_s
+        last_hb = time.monotonic()
+        eof = False
+
+        while not eof:
+            now = time.monotonic()
+            if now >= deadline:
+                timed_out = True
+                kill_process_tree(proc)
+                break
+            if idle_timeout_s > 0 and tracker.idle_seconds() >= idle_timeout_s:
+                idle_timed_out = True
+                kill_process_tree(proc)
+                break
+            if now - last_hb >= 0.25:
+                try:
+                    tracker.heartbeat()
+                except Exception:
+                    pass
+                last_hb = now
+
             try:
-                for line in proc.stdout:
-                    tracker.handle_line(line)
-            except (ValueError, OSError):
-                pass
-        loop_done.set()
+                item = stdout_queue.get(timeout=0.1)
+            except queue.Empty:
+                continue
+
+            if item is None:
+                eof = True
+                break
+            tracker.handle_line(item)
+
         try:
-            proc.wait(timeout=15)
+            proc.wait(timeout=5 if (timed_out or idle_timed_out) else 15)
         except subprocess.TimeoutExpired:
             if not (timed_out or idle_timed_out):
                 timed_out = True
             kill_process_tree(proc)
             try:
-                proc.wait(timeout=5)
+                proc.wait(timeout=2)
             except Exception:
                 pass
     finally:
-        loop_done.set()
-        stop_hb.set()
-        hb_thread.join(timeout=2)
-        stderr_thread.join(timeout=2)
+        if timed_out or idle_timed_out:
+            # Ensure grandchild pipes cannot keep daemon reader threads or test cleanup hanging.
+            pass
+        else:
+            stdout_thread.join(timeout=1)
+            stderr_thread.join(timeout=1)
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    if not (timed_out or idle_timed_out):
+                        stream.close()
+                except Exception:
+                    pass
 
     exit_code = -1 if (timed_out or idle_timed_out) else (
         proc.returncode if proc.returncode is not None else 1

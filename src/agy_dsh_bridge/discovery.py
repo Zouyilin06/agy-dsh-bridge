@@ -165,6 +165,88 @@ def is_pid_alive(pid: int | None) -> bool:
         return False
 
 
+def _terminate_windows_tree(root_pid: int) -> bool:
+    """Terminate root_pid and all descendant processes via Win32 Toolhelp32."""
+    try:
+        from ctypes import wintypes
+
+        TH32CS_SNAPPROCESS = 0x00000002
+        PROCESS_TERMINATE = 0x0001
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", wintypes.WCHAR * 260),
+            ]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+        kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        kernel32.Process32FirstW.restype = wintypes.BOOL
+        kernel32.Process32FirstW.argtypes = [ctypes.c_void_p, ctypes.POINTER(PROCESSENTRY32W)]
+        kernel32.Process32NextW.restype = wintypes.BOOL
+        kernel32.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(PROCESSENTRY32W)]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.TerminateProcess.restype = wintypes.BOOL
+        kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, wintypes.UINT]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+
+        snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if not snap or snap == INVALID_HANDLE_VALUE:
+            return False
+
+        children: dict[int, list[int]] = {}
+        try:
+            entry = PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+            while ok:
+                children.setdefault(int(entry.th32ParentProcessID), []).append(
+                    int(entry.th32ProcessID)
+                )
+                ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
+        finally:
+            kernel32.CloseHandle(snap)
+
+        # Collect descendants bottom-up (post-order) so children die first.
+        ordered: list[int] = []
+        visited: set[int] = set()
+
+        def walk(pid: int) -> None:
+            if pid in visited:
+                return
+            visited.add(pid)
+            for child_pid in children.get(pid, ()):
+                walk(child_pid)
+            ordered.append(pid)
+
+        walk(int(root_pid))
+        killed_any = False
+        for pid in ordered:
+            handle = kernel32.OpenProcess(PROCESS_TERMINATE, False, pid)
+            if not handle:
+                continue
+            try:
+                if kernel32.TerminateProcess(handle, 1):
+                    killed_any = True
+            finally:
+                kernel32.CloseHandle(handle)
+        return killed_any
+    except Exception:
+        return False
+
+
 def kill_process_tree(proc: subprocess.Popen) -> None:
     """Best-effort termination of a process and its children. Never raises."""
     try:
@@ -173,12 +255,14 @@ def kill_process_tree(proc: subprocess.Popen) -> None:
         pid = None
 
     if os.name == "nt":
+        if pid is not None and _terminate_windows_tree(int(pid)):
+            return
         if pid is not None:
             try:
                 subprocess.run(
                     ["taskkill", "/F", "/T", "/PID", str(pid)],
                     capture_output=True,
-                    timeout=10,
+                    timeout=3,
                 )
             except Exception:
                 pass
