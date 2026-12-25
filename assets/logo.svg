@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Antigravity DSH Bridge logo">
+  <defs>
+    <linearGradient id="hubGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+    <linearGradient id="workerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+  <!-- Subtle outer guide ring -->
+  <rect x="24" y="24" width="208" height="208" rx="44" fill="none" stroke="#6366F1" stroke-opacity="0.28" stroke-width="4"/>
+  <!-- Planner-to-swarm bridge edges -->
+  <path d="M88 128 C124 128, 130 68, 174 68" fill="none" stroke="#38BDF8" stroke-width="10" stroke-linecap="round"/>
+  <path d="M88 128 L174 128" fill="none" stroke="#0EA5E9" stroke-width="10" stroke-linecap="round"/>
+  <path d="M88 128 C124 128, 130 188, 174 188" fill="none" stroke="#10B981" stroke-width="10" stroke-linecap="round"/>
+  <!-- Planner hub node -->
+  <circle cx="72" cy="128" r="30" fill="url(#hubGrad)" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="5"/>
+  <path d="M72 110 L77 123 L90 128 L77 133 L72 146 L67 133 L54 128 L67 123 Z" fill="#FFFFFF"/>
+  <!-- Parallel swarm worker nodes -->
+  <circle cx="186" cy="68" r="20" fill="url(#workerGrad)" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="4"/>
+  <circle cx="186" cy="128" r="20" fill="url(#workerGrad)" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="4"/>
+  <circle cx="186" cy="188" r="20" fill="url(#workerGrad)" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="4"/>
+  <!-- Inner node dots -->
+  <circle cx="186" cy="68" r="6" fill="#FFFFFF"/>
+  <circle cx="186" cy="128" r="6" fill="#FFFFFF"/>
+  <circle cx="186" cy="188" r="6" fill="#FFFFFF"/>
+</svg>

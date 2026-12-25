@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "agy-dsh-bridge": {
+      "command": "python",
+      "args": [
+        "src/agy_dsh_bridge/mcp_server.py"
+      ]
+    }
+  }
+}

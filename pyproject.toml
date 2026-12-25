@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agy-dsh-bridge"
+version = "2.1.0"
+description = "Connect Google Antigravity (planner/reviewer) with DeepSeek Harness (executor) via zero-dependency MCP tools, /dsh workflows, skill sync, and a live multi-worker monitor."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Zouyilin06" }]
+keywords = ["antigravity", "deepseek", "deepseek-harness", "mcp", "swarm", "agent"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Zouyilin06/agy-dsh-bridge"
+Repository = "https://github.com/Zouyilin06/agy-dsh-bridge"
+Issues = "https://github.com/Zouyilin06/agy-dsh-bridge/issues"
+
+[project.scripts]
+agy-dsh-bridge = "agy_dsh_bridge.mcp_server:main"
+agy-dsh-sync = "agy_dsh_bridge.sync:main"
+agy-dsh-watch = "agy_dsh_bridge.watch:main"
+agy-dsh-install = "agy_dsh_bridge.installer:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,30 @@
+# Runtime logs and telemetry
+logs/
+bridge-logs/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments & packaging
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+
+# Local config, secrets, backups
+.env
+.env.*
+*.bak
+*.tmp
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
